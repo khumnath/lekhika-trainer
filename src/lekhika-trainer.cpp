@@ -56,7 +56,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>
 #include <atomic>
 #include <fstream>
 #include <functional>
-#include <memory>
 #include <vector>
 #include <string>
 #include <algorithm>
@@ -80,10 +79,16 @@ std::vector<std::string> validateWordsChunk(const std::vector<icu::UnicodeString
         if (*stop) {
             break;
         }
+
         std::string word;
         token.toUTF8String(word);
-        if (isValidDevanagariWord(word)) {
-            validWords.push_back(word);
+
+        // Sanitize the token to remove punctuation.
+        std::string sanitizedWord = sanitizeDevanagariWord(word);
+
+        // Validate the SANITIZED word.
+        if (isValidDevanagariWord(sanitizedWord)) {
+            validWords.push_back(sanitizedWord);
         }
     }
     return validWords;
@@ -146,15 +151,15 @@ static void learnWorker(const QString &filePath, QPlainTextEdit *log, std::atomi
 
         icu::UnicodeString u_chunk = icu::UnicodeString::fromUTF8(currentChunk);
 
-        UErrorCode status = U_ZERO_ERROR;
-        std::unique_ptr<icu::BreakIterator> wi(icu::BreakIterator::createWordInstance(icu::Locale::getUS(), status));
-        if (U_FAILURE(status)) continue;
-        wi->setText(u_chunk);
-
         std::vector<icu::UnicodeString> chunkTokens;
-        for (int32_t start = wi->first(), end = wi->next(); end != icu::BreakIterator::DONE; start = end, end = wi->next()) {
-            icu::UnicodeString token = u_chunk.tempSubStringBetween(start, end);
-            chunkTokens.push_back(token);
+        std::string chunk_std;
+        u_chunk.toUTF8String(chunk_std);
+        std::stringstream ss(chunk_std);
+        std::string word_str;
+        
+        while (ss >> word_str) {
+            // This simple whitespace split preserves malformed words like "ाघर"
+            chunkTokens.push_back(icu::UnicodeString::fromUTF8(word_str));
         }
 
         std::vector<std::vector<icu::UnicodeString>> chunksForThreads(threadCount);
@@ -1050,7 +1055,7 @@ private:
         if (info.count("Db"))           Db    = QString::fromStdString(info["Db"]);
         if (info.count("format_version"))   version   = QString::fromStdString(info["format_version"]);
         if (info.count("created_at"))           date      = QString::fromStdString(info["created_at"]);
-        if (LEKHIKA_VERSION)                    libversion = QString::fromStdString(LEKHIKA_VERSION);
+        libversion = QString::fromStdString(getLekhikaVersion());
 
         QString infoText = QString(
                                "<style>"
